@@ -85,6 +85,7 @@ fieldset{border:0;padding:0;margin:0;grid-column:1/-1}legend{font-size:15px;padd
 <label class="f" id="gD2">変更後の日付<input type="date" id="cDate2"></label>
 <fieldset id="gA"><legend id="lA">変更後の時間</legend><div class="two"><input type="time" id="cA1" aria-label="変更後の開始"><span>〜</span><input type="time" id="cA2" aria-label="変更後の終了"></div></fieldset>
 <label class="f" id="gS">代わりに入る人<select id="cSub"></select></label>
+<label class="f" id="gW">いっしょに変わる相手<select id="cWith"></select></label>
 <label class="f">理由・メモ<input id="cMemo" maxlength="200" autocomplete="off"></label>
 <label class="f">状態<select id="cSt"><option value="wait">確認待ち</option><option value="ok">確定</option><option value="x">取り下げ</option></select></label>
 </div>
@@ -114,22 +115,23 @@ const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=
 const p2=n=>String(n).padStart(2,'0'),iso=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate()),today=()=>iso(new Date());
 const D=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)},W='日月火水木金土',md=s=>{const d=D(s);return `${d.getMonth()+1}/${d.getDate()}(${W[d.getDay()]})`};
 const T={time:'時間変更',off:'お休み・交代',move:'日にち変更',add:'追加出勤'},S={wait:'確認待ち',ok:'確定',x:'取り下げ'};
-const tm=s=>s?s.replace(/^0/,''):'',rg=(a,b)=>a&&b?tm(a)+'〜'+tm(b):'(時間未入力)',min=s=>{const[a,b]=s.split(':');return a*60+ +b},len=(a,b)=>a&&b?min(b)-min(a):0;
+const tm=s=>s?s.replace(/^0/,''):'',rg=(a,b)=>a||b?(a?tm(a):'?')+'〜'+(b?tm(b):'?'):'(時間未入力)',min=s=>{const[a,b]=s.split(':');return a*60+ +b},len=(a,b)=>a&&b?min(b)-min(a):0;
 const hrs=m=>{if(!m)return'0分';const a=Math.abs(m),h=Math.floor(a/60),n=a%60;return(m<0?'−':'+')+(h?h+'時間':'')+(n?n+'分':'')};
-const keys=['cWho','cType','cDate','cB1','cB2','cDate2','cA1','cA2','cSub','cMemo','cSt'];
+const keys=['cWho','cType','cDate','cB1','cB2','cDate2','cA1','cA2','cSub','cWith','cMemo','cSt'];
 let staff=[],ch=[],db=null,ready=false,got={},st={ym:today().slice(0,7),day:'',view:'list',edit:null,sEdit:null},dirtyMsg=false,tt;
 const who=id=>staff.find(s=>s.id===id),nm=id=>who(id)?.name||'(不明)';
 const need=c=>c.type==='off'&&c.sub==='need'&&c.st!=='x';
 const noT=c=>c.st!=='x'&&(c.type!=='add'&&!(c.b1&&c.b2)||c.type!=='off'&&!(c.a1&&c.a2));
 const dates=c=>c.type==='move'?[c.date,c.date2]:[c.date];
 const people=c=>[c.who,...(c.type==='off'&&who(c.sub)?[c.sub]:[])];
+const pair=c=>c.type==='off'?(who(c.sub)?c.sub:''):(who(c.with)?c.with:''),rel=c=>[c.who,...(pair(c)?[pair(c)]:[])];
 function eff(c){if(noT(c))return[...people(c).map(p=>[p,c.date,0]),...(c.type==='move'?[[c.who,c.date2,0]]:[])];const b=len(c.b1,c.b2),a=len(c.a1,c.a2),r=[];
  if(c.type==='time')r.push([c.who,c.date,a-b]);
  if(c.type==='off'){r.push([c.who,c.date,-b]);if(who(c.sub))r.push([c.sub,c.date,b])}
  if(c.type==='move')r.push([c.who,c.date,-b],[c.who,c.date2,a]);
  if(c.type==='add')r.push([c.who,c.date,a]);return r}
 function detail(c){
- if(c.type==='time')return rg(c.b1,c.b2)+' を '+rg(c.a1,c.a2)+' に変更';
+ if(c.type==='time'){const B=c.b1&&c.b2,A=c.a1||c.a2;return B&&A?rg(c.b1,c.b2)+' を '+rg(c.a1,c.a2)+' に変更':A?'変更後 '+rg(c.a1,c.a2)+(B?'':'(もとの時間は未確認)'):(B?rg(c.b1,c.b2)+' から変更':'時間を変更')+'(変更後の時間は未確認)'}
  if(c.type==='off')return (c.b1&&c.b2?rg(c.b1,c.b2)+' をお休み':'お休み(時間未入力)')+(who(c.sub)?`、代わりに${nm(c.sub)}さんが出勤`:'');
  if(c.type==='move')return `${md(c.date)} ${rg(c.b1,c.b2)} を ${md(c.date2)} ${rg(c.a1,c.a2)} に変更`;
  return rg(c.a1,c.a2)+' に追加で出勤'}
@@ -137,7 +139,7 @@ const inMonth=c=>dates(c).some(d=>d.startsWith(st.ym));
 const key=c=>dates(c).find(d=>st.day?d===st.day:d.startsWith(st.ym))||c.date;
 const order=(a,b)=>key(a).localeCompare(key(b))||(a.b1||a.a1||'').localeCompare(b.b1||b.a1||'')||a.at-b.at;
 function shown(){const w=$('fWho').value,s=$('fSt').value,q=$('fQ').value.trim().toLowerCase();
- return ch.filter(c=>inMonth(c)&&(!st.day||dates(c).includes(st.day))&&(!w||people(c).includes(w))&&(!s||(s==='need'?need(c):c.st===s))&&(!q||(people(c).map(nm).join(' ')+' '+(c.memo||'')).toLowerCase().includes(q))).sort(order)}
+ return ch.filter(c=>inMonth(c)&&(!st.day||dates(c).includes(st.day))&&(!w||rel(c).includes(w))&&(!s||(s==='need'?need(c):c.st===s))&&(!q||(rel(c).map(nm).join(' ')+' '+(c.memo||'')).toLowerCase().includes(q))).sort(order)}
 function label(){const[y,m]=st.ym.split('-').map(Number);return`${y}年${m}月`}
 function opts(el,list,keep){const v=keep??el.value;el.innerHTML=list.map(([a,b])=>`<option value="${esc(a)}">${esc(b)}</option>`).join('');if(list.some(o=>o[0]===v))el.value=v}
 function render(){
@@ -162,7 +164,7 @@ function list(){
  if(!staff.length){$('list').innerHTML='<div class="empty"><h3>まずはスタッフを登録してください</h3><p>アルバイト・パートさんの名前を入れると、変更を登録できるようになります。</p><button class="go" data-a="staff">スタッフを登録する</button></div>';return}
  if(!x.length){$('list').innerHTML=`<div class="empty"><h3>${ch.some(inMonth)?'条件に合う変更はありません':'この月の変更はまだありません'}</h3><button data-a="new">変更を登録する</button></div>`;return}
  const g={};for(const c of x)(g[key(c)]=g[key(c)]||[]).push(c);
- $('list').innerHTML=Object.entries(g).map(([d,cs])=>`<div class="day"><h3>${md(d)}</h3><div>${cs.map(c=>`<article class="item ${c.st==='x'?'x':''}" data-id="${esc(c.id)}"><div class="row"><h3>${esc(nm(c.who))}さん</h3><span class="tag">${T[c.type]||''}</span><span class="tag ${c.st==='wait'?'w':''}">${S[c.st]||''}</span>${need(c)?'<span class="tag a">代わりが未定</span>':''}${noT(c)?'<span class="tag a">時間が未入力</span>':''}</div><p>${esc(detail(c))}</p>${c.memo?`<p class="sub">メモ: ${esc(c.memo)}</p>`:''}<div class="row" style="gap:4px;margin-top:4px">${c.st==='wait'?'<button data-a="ok">確定にする</button>':c.st==='ok'?'<button data-a="wait">確認待ちに戻す</button>':''}<button class="txt" data-a="edit">編集</button><button class="txt" data-a="del">削除</button></div></article>`).join('')}</div></div>`).join('')}
+ $('list').innerHTML=Object.entries(g).map(([d,cs])=>`<div class="day"><h3>${md(d)}</h3><div>${cs.map(c=>`<article class="item ${c.st==='x'?'x':''}" data-id="${esc(c.id)}"><div class="row"><h3>${rel(c).map(p=>esc(nm(p))+'さん').join(' ⇄ ')}</h3><span class="tag">${T[c.type]||''}</span><span class="tag ${c.st==='wait'?'w':''}">${S[c.st]||''}</span>${need(c)?'<span class="tag a">代わりが未定</span>':''}${noT(c)?'<span class="tag a">時間の確認が必要</span>':''}</div><p>${esc(detail(c))}</p>${c.memo?`<p class="sub">メモ: ${esc(c.memo)}</p>`:''}<div class="row" style="gap:4px;margin-top:4px">${c.st==='wait'?'<button data-a="ok">確定にする</button>':c.st==='ok'?'<button data-a="wait">確認待ちに戻す</button>':''}<button class="txt" data-a="edit">編集</button><button class="txt" data-a="del">削除</button></div></article>`).join('')}</div></div>`).join('')}
 function tally(){
  $('tt').textContent=label()+'の集計';const r=staff.map(s=>{let n=0,o=0,m=0,w=0;for(const c of ch){if(c.st==='x')continue;const e=eff(c).filter(e=>e[0]===s.id&&e[1].startsWith(st.ym));if(!e.length)continue;if(c.st==='wait'){w++;continue}n++;if(c.type==='off'&&c.who===s.id)o++;for(const q of e)m+=q[2]}return{s,n,o,m,w}}).filter(r=>r.s.active!==false||r.n||r.w);
  $('tally').innerHTML=r.length?`<table><thead><tr><th>名前</th><th>確定</th><th>お休み</th><th>増減</th><th>確認待ち</th></tr></thead><tbody>${r.map(r=>`<tr><td>${esc(r.s.name)}<div class="sub">${esc(r.s.kind)}</div></td><td>${r.n}件</td><td>${r.o}日</td><td><strong>${hrs(r.m)}</strong></td><td>${r.w}件</td></tr>`).join('')}</tbody></table>`:'<div class="empty" style="margin-top:14px"><h3>スタッフを登録すると集計が表示されます</h3></div>'}
@@ -175,22 +177,22 @@ function toast(t,undo){const e=$('toast');e.textContent=t;if(undo){const b=docum
 const fail=()=>toast('保存できませんでした。通信を確認して、もう一度お試しください。');
 async function put(col,o){const{id,...d}=o;try{await db.doc(col+'/'+id).set(d);return true}catch{fail();return false}}
 const newId=()=>db.collection('changes').doc().id;
-function form(){const t=$('cType').value;$('gB').hidden=t==='add';$('gA').hidden=t==='off';$('gD2').hidden=t!=='move';$('gS').hidden=t!=='off';$('lDate').textContent=t==='move'?'もとの日付':'日付';$('lA').textContent=t==='add'?'出勤する時間':'変更後の時間';
+function form(){const t=$('cType').value;$('gB').hidden=t==='add';$('gA').hidden=t==='off';$('gD2').hidden=t!=='move';$('gS').hidden=t!=='off';$('gW').hidden=t==='off';$('lDate').textContent=t==='move'?'もとの日付':'日付';$('lA').textContent=t==='add'?'出勤する時間':'変更後の時間';
  const w=$('cWho').value,d=[$('cDate').value,...(t==='move'?[$('cDate2').value]:[])].filter(Boolean),ps=[w,...(t==='off'?[$('cSub').value]:[])];
  const dup=ch.filter(c=>c.id!==st.edit&&c.st!=='x'&&dates(c).some(x=>d.includes(x))&&people(c).some(p=>ps.includes(p)));
  $('cWarn').hidden=!dup.length;$('cWarn').textContent=dup.length?'同じ日に別の変更があります: '+dup.map(c=>nm(c.who)+'さん '+T[c.type]).join('、'):''}
-function subs(v){opts($('cSub'),[['need','未定(探し中)'],['none','必要なし'],...staff.filter(s=>(s.active!==false||s.id===v)&&s.id!==$('cWho').value).map(s=>[s.id,s.name])],v)}
+function subs(v,x){opts($('cWith'),[['','なし'],...staff.filter(s=>(s.active!==false||s.id===x)&&s.id!==$('cWho').value).map(s=>[s.id,s.name])],x);opts($('cSub'),[['need','未定(探し中)'],['none','必要なし'],...staff.filter(s=>(s.active!==false||s.id===v)&&s.id!==$('cWho').value).map(s=>[s.id,s.name])],v)}
 function openC(c,draft){if(!staff.some(s=>s.active!==false)&&!c){openS();return}
- st.edit=draft?draft.edit:c?.id||null;const v=draft?.v||{cWho:c?.who||'',cType:c?.type||'time',cDate:c?.date||st.day||(st.ym===today().slice(0,7)?today():''),cB1:c?.b1||'',cB2:c?.b2||'',cDate2:c?.date2||'',cA1:c?.a1||'',cA2:c?.a2||'',cSub:c?.sub||'need',cMemo:c?.memo||'',cSt:c?.st||'wait'};
- opts($('cWho'),[['','選んでください'],...staff.filter(s=>s.active!==false||s.id===v.cWho).map(s=>[s.id,s.name])],v.cWho);subs(v.cSub);
+ st.edit=draft?draft.edit:c?.id||null;const v=draft?.v||{cWho:c?.who||'',cType:c?.type||'time',cDate:c?.date||st.day||(st.ym===today().slice(0,7)?today():''),cB1:c?.b1||'',cB2:c?.b2||'',cDate2:c?.date2||'',cA1:c?.a1||'',cA2:c?.a2||'',cSub:c?.sub||'need',cWith:c?.with||'',cMemo:c?.memo||'',cSt:c?.st||'wait'};
+ opts($('cWho'),[['','選んでください'],...staff.filter(s=>s.active!==false||s.id===v.cWho).map(s=>[s.id,s.name])],v.cWho);subs(v.cSub,v.cWith);
  for(const k of keys)$(k).value=v[k];$('dCt').textContent=st.edit?'変更を編集':'変更を登録';$('cErr').textContent='';form();$('dC').showModal()}
 function openS(){resetS();$('dS').showModal()}
 function resetS(){st.sEdit=null;$('sName').value='';$('sErr').textContent='';$('sSave').textContent='追加する';$('sCancel').hidden=true}
-$('cWho').onchange=()=>{subs($('cSub').value);form()};for(const k of['cType','cDate','cDate2','cSub'])$(k).onchange=form;
+$('cWho').onchange=()=>{subs($('cSub').value,$('cWith').value);form()};for(const k of['cType','cDate','cDate2','cSub'])$(k).onchange=form;
 $('fC').onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(keys.map(k=>[k,$(k).value])),t=v.cType,B=t!=='add',A=t!=='off';
- const er=!v.cWho?'スタッフを選んでください。':!v.cDate?'日付を入れてください。':B&&!v.cB1!==!v.cB2?'もとの時間は開始と終了の両方を入れてください。':B&&v.cB1&&len(v.cB1,v.cB2)<=0?'もとの終了時間を開始より後にしてください。':t==='move'&&!v.cDate2?'変更後の日付を入れてください。':t==='move'&&v.cDate2===v.cDate?'日付が同じです。同じ日の変更は「時間変更」を選んでください。':A&&!(v.cA1&&v.cA2)?($('lA').textContent+'を入れてください。'):A&&len(v.cA1,v.cA2)<=0?'終了時間を開始より後にしてください。':'';
+ const er=!v.cWho?'スタッフを選んでください。':!v.cDate?'日付を入れてください。':B&&!v.cB1!==!v.cB2?'もとの時間は開始と終了の両方を入れてください。':B&&v.cB1&&len(v.cB1,v.cB2)<=0?'もとの終了時間を開始より後にしてください。':t==='move'&&!v.cDate2?'変更後の日付を入れてください。':t==='move'&&v.cDate2===v.cDate?'日付が同じです。同じ日の変更は「時間変更」を選んでください。':A&&!(v.cA1||v.cA2)?($('lA').textContent+'を入れてください。'):A&&v.cA1&&v.cA2&&len(v.cA1,v.cA2)<=0?'終了時間を開始より後にしてください。':'';
  $('cErr').textContent=er;if(er)return;
- const old=ch.find(c=>c.id===st.edit),o={id:st.edit||newId(),who:v.cWho,type:t,date:v.cDate,date2:t==='move'?v.cDate2:'',b1:B?v.cB1:'',b2:B?v.cB2:'',a1:A?v.cA1:'',a2:A?v.cA2:'',sub:t==='off'?v.cSub:'',memo:v.cMemo.trim(),st:v.cSt,at:old?.at||Date.now()};
+ const old=ch.find(c=>c.id===st.edit),o={id:st.edit||newId(),who:v.cWho,type:t,date:v.cDate,date2:t==='move'?v.cDate2:'',b1:B?v.cB1:'',b2:B?v.cB2:'',a1:A?v.cA1:'',a2:A?v.cA2:'',sub:t==='off'?v.cSub:'',with:t==='off'?'':v.cWith,memo:v.cMemo.trim(),st:v.cSt,at:old?.at||Date.now()};
  $('cSave').disabled=true;const ok=await put('changes',o);$('cSave').disabled=false;if(!ok){$('cErr').textContent='保存できませんでした。もう一度お試しください。';return}
  $('dC').close();st.ym=o.date.slice(0,7);if(st.day&&!dates(o).includes(st.day))st.day='';render();toast('保存しました')};
 $('fS').onsubmit=async e=>{e.preventDefault();const n=$('sName').value.trim();if(!n||staff.some(s=>s.name===n&&s.id!==st.sEdit)){$('sErr').textContent=n?'同じ名前の人がいます。見分けられる名前にしてください。':'名前を入れてください。';return}
@@ -213,7 +215,7 @@ $('fromToday').onchange=$('resetM').onclick=()=>{dirtyMsg=false;text()};$('msg')
 const copy=async(t,m)=>{try{await navigator.clipboard.writeText(t);toast(m)}catch{toast('コピーできませんでした')}};
 $('copyM').onclick=()=>copy($('msg').value,'連絡文をコピーしました');
 const cell=s=>{s=String(s??'').replace(/[\t\r\n]+/g,' ');return/^[=+\-@]/.test(s)?"'"+s:s};
-$('copyT').onclick=()=>copy([['日付','名前','区分','種類','内容','状態','代わり','メモ'],...shown().map(c=>[key(c),nm(c.who),who(c.who)?.kind,T[c.type],detail(c),S[c.st],c.type!=='off'?'':c.sub==='need'?'未定':c.sub==='none'?'必要なし':nm(c.sub),c.memo])].map(r=>r.map(cell).join('\t')).join('\n'),'コピーしました。Excelなどに貼り付けられます');
+$('copyT').onclick=()=>copy([['日付','名前','区分','種類','内容','状態','代わり・相手','メモ'],...shown().map(c=>[key(c),nm(c.who),who(c.who)?.kind,T[c.type],detail(c),S[c.st],c.type!=='off'?(pair(c)?nm(pair(c)):''):c.sub==='need'?'未定':c.sub==='none'?'必要なし':nm(c.sub),c.memo])].map(r=>r.map(cell).join('\t')).join('\n'),'コピーしました。Excelなどに貼り付けられます');
 $('bData').onclick=()=>{$('dIn').value='';$('dErr').textContent='';$('dD').showModal()};
 $('dCopy').onclick=()=>{copy(JSON.stringify(read()),'控えをコピーしました');$('dD').close()};
 const okT=s=>typeof s==='string'&&(s===''||/^\d\d:\d\d$/.test(s)),okD=s=>/^\d{4}-\d\d-\d\d$/.test(s);
