@@ -102,7 +102,8 @@ main{padding-bottom:110px}#toast{pointer-events:none}#toast button{pointer-event
 <dialog id="dD" aria-labelledby="dDt"><h2 id="dDt">控え・取り込み</h2>
 <p style="margin-top:10px">記録はこのiPhoneの中だけに保存されます。機種変更やアプリの削除で消えるため、ときどき控えをコピーして、LINEのKeepメモなどに貼っておいてください。</p>
 <div class="row" style="margin:12px 0"><button class="go" id="dCopy">控えをコピー</button></div>
-<label>取り込む文字を貼り付け<textarea id="dIn" rows="5"></textarea></label><p id="dErr" class="err" role="alert"></p>
+<div class="row" style="margin:12px 0"><button id="dClip">コピーした文字を取り込む</button></div>
+<label>うまくいかないときは、ここに貼り付け<textarea id="dIn" rows="5"></textarea></label><p id="dErr" class="err" role="alert"></p>
 <div class="row" style="justify-content:flex-end;margin-top:12px"><button data-close>閉じる</button><button class="go" id="dImp">取り込む</button></div></dialog>
 <div id="toast" role="status" hidden></div>
 <script>
@@ -243,11 +244,27 @@ $('copyT').onclick=()=>copy([['日付','名前','区分','種類','内容','状�
 $('bData').onclick=()=>{$('dIn').value='';$('dErr').textContent='';$('dD').showModal()};
 $('dCopy').onclick=()=>{copy(JSON.stringify(read()),'控えをコピーしました');$('dD').close()};
 const okT=s=>typeof s==='string'&&(s===''||/^\d\d:\d\d$/.test(s)),okD=s=>/^\d{4}-\d\d-\d\d$/.test(s);
-$('dImp').onclick=()=>{let x;try{x=JSON.parse($('dIn').value.trim())}catch{}
+// 貼り付けた文字、またはリンクの # の後ろを取り込む。# の中身はサーバーに送られない。
+function imp(t){let x;try{x=JSON.parse(t.trim())}catch{}
  const isO=o=>o&&typeof o==='object'&&!Array.isArray(o),S1=isO(x)&&(x.staff||{}),C1=isO(x)&&(x.changes||{});
- if(!isO(S1)||!isO(C1)||!Object.keys({...S1,...C1}).length||!Object.values(S1).every(s=>isO(s)&&typeof s.name==='string')||!Object.values(C1).every(c=>isO(c)&&T[c.type]&&S[c.st]&&okD(c.date)&&(c.type!=='move'||okD(c.date2))&&[c.b1,c.b2,c.a1,c.a2].every(t=>okT(t)))){$('dErr').textContent='読み取れませんでした。文字を最初から最後まで貼り付けてください。';return}
- const o=read();o.staff={...o.staff,...S1};for(const id of Object.keys(C1))o.changes[id]=keepDn(o.changes[id],C1[id]);try{write(o)}catch{fail();return}
- emit('staff');emit('changes');$('dD').close();toast(`スタッフ${Object.keys(S1).length}人、変更${Object.keys(C1).length}件を取り込みました`)};
+ if(!isO(S1)||!isO(C1)||!Object.keys({...S1,...C1}).length||!Object.values(S1).every(s=>isO(s)&&typeof s.name==='string')||!Object.values(C1).every(c=>isO(c)&&T[c.type]&&S[c.st]&&okD(c.date)&&(c.type!=='move'||okD(c.date2))&&[c.b1,c.b2,c.a1,c.a2].every(t=>okT(t))))return'読み取れませんでした。文字を最初から最後まで貼り付けてください。';
+ const o=read();o.staff=o.staff||{};o.changes=o.changes||{};
+ for(const[id,n]of Object.entries(S1)){const p=o.staff[id];o.staff[id]={active:true,...p,...n,kind:p&&n.kind==='未設定'?p.kind:n.kind||'未設定'}}
+ staff=Object.entries(o.staff).map(([id,d])=>({...d,id}));
+ for(const[id,n]of Object.entries(C1)){const p=o.changes[id],m=keepDn(p,n);if(p?.st==='ok'&&n.st==='wait'&&JSON.stringify(rows(p))===JSON.stringify(rows(n)))m.st='ok';o.changes[id]=m}
+ try{write(o)}catch{return'保存できませんでした。'}
+ emit('staff');emit('changes');toast(`スタッフ${Object.keys(S1).length}人、変更${Object.keys(C1).length}件を取り込みました`);return''}
+$('dImp').onclick=()=>{const e=imp($('dIn').value);$('dErr').textContent=e;if(!e)$('dD').close()};
+$('dClip').onclick=async()=>{let t;try{t=await navigator.clipboard.readText()}catch{$('dErr').textContent='下の欄に貼り付けて「取り込む」を押してください。';return}const e=imp(t);$('dErr').textContent=e;if(!e)$('dD').close()};
+// 同じリンクは一度だけ取り込む(ホーム画面のアイコンは # 付きのまま開くため)。
+function fromLink(){const m=location.hash.match(/^#q=([\w-]+)$/);if(!m||localStorage.getItem(KEY+'-link')===m[1])return;
+ let t='';try{const y=Uint8Array.from(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)),i=y.indexOf(10),d=new TextDecoder(),B=y.slice(i+1);let n=0;for(const x of B)n=(n*31+x)%1000003;
+  if(String(n)===d.decode(y.slice(0,i))){const o={staff:{},changes:{}},K={ア:'アルバイト',パ:'パート',社:'社員'};
+   for(const l of d.decode(B).split('\n')){const v=l.split('|');if(v[0]==='s')for(const z of v.slice(1)){const g=z.match(/^(m\d+)(.?) (.+)$/);o.staff[g[1]]={name:g[3],kind:K[g[2]]||'未設定'}}
+    else{const[,id,who,type,date,date2,b1,b2,a1,a2,sub,w,st,memo]=v;o.changes[id]={who,type,date,date2,b1,b2,a1,a2,sub,with:w,st,memo,at:Date.now()}}}
+   t=JSON.stringify(o)}}catch{}
+ const e=imp(t);if(e)toast('リンクの内容を読み取れませんでした。');else localStorage.setItem(KEY+'-link',m[1])}
+addEventListener('hashchange',()=>ready&&fromLink());
 let draft=null;
 function data(k,snap){const a=snap.docs.map(d=>({...d.data(),id:d.id}));if(k==='staff')staff=a.sort((x,y)=>(x.active===false)-(y.active===false)||x.name.localeCompare(y.name,'ja'));else ch=a.filter(c=>c.date&&T[c.type]);
  if(!snap.metadata?.fromCache)got[k]=1;
@@ -261,7 +278,7 @@ async function start(s){
  lt=setTimeout(()=>{$('state').textContent='データの読み込みに時間がかかっています。通信を確認してお待ちください。'},10000);
  try{read();localStorage.setItem(KEY+'-t','1');db=local}catch{}
  if(!db){clearTimeout(lt);$('state').textContent='この開き方では記録を保存できません。Safariのプライベートモードを切って開き直してください。';return}
- for(const k of['staff','changes'])db.collection(k).onSnapshot(x=>data(k,x),lost)}
+ for(const k of['staff','changes'])db.collection(k).onSnapshot(x=>data(k,x),lost);fromLink()}
 window.claude?.hot?.snapshot?.(()=>({st,msg:dirtyMsg?$('msg').value:'',draft:$('dC').open?{edit:st.edit,v:Object.fromEntries(keys.map(k=>[k,$(k).value]))}:null}));
 const h=window.claude?.hot;h?.ready?h.ready(d=>start(d||{})):start(h?.data??{});
 }
