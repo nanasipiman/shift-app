@@ -43,6 +43,7 @@ nav button[aria-selected=true]{border-color:var(--red);font-weight:700}
 .item.x{opacity:.65}.item.x h3{text-decoration:line-through}
 .tag{border-radius:6px;padding:1px 9px;font-size:14px;background:var(--soft)}
 .tag.w{background:var(--wait);color:var(--waitink)}.tag.a{border:1px solid var(--red);color:var(--red);background:none}
+.chg{font-size:19px;font-variant-numeric:tabular-nums}.chg b{color:var(--red)}.done{opacity:.6}
 .empty{background:var(--soft);border-radius:16px;padding:32px 20px;text-align:center;display:grid;gap:12px;justify-items:center}
 table{width:100%;border-collapse:collapse;margin:14px 0}th,td{text-align:right;padding:10px 8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left}th{font-size:14px;color:var(--sub)}
 #msg{min-height:300px;margin:12px 0}
@@ -53,7 +54,7 @@ fieldset{border:0;padding:0;margin:0;grid-column:1/-1}legend{font-size:15px;padd
 .warn{background:var(--wait);color:var(--waitink);border-radius:10px;padding:8px 12px;font-size:15px}
 .err{color:var(--red);font-weight:700}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:14px;padding:8px 18px;width:max-content;max-width:calc(100% - 32px);z-index:9}
-#toast button{background:none;border:0;text-decoration:underline;font-weight:700}
+main{padding-bottom:110px}#toast{pointer-events:none}#toast button{pointer-events:auto;background:none;border:0;text-decoration:underline;font-weight:700}
 .st{border-top:1px solid var(--line);padding:8px 0}.st.off strong{color:var(--sub);text-decoration:line-through}
 @media(max-width:600px){#cal{gap:3px}#cal button{padding:5px;align-items:center}#cal i{align-self:center}#cal span{display:none}#cal .n{display:block;font-size:13px;min-width:26px;text-align:center}#cal .today i{padding:0 5px}.day{grid-template-columns:minmax(0,1fr);gap:6px}th,td{padding:9px 4px;font-size:14px}nav button{padding:6px 9px}}
 </style></head><body>
@@ -64,12 +65,15 @@ fieldset{border:0;padding:0;margin:0;grid-column:1/-1}legend{font-size:15px;padd
 </header>
 <main>
 <p id="state" class="warn" role="status">データを読み込んでいます。</p>
-<nav role="tablist"><button role="tab" data-v="list">変更一覧</button><button role="tab" data-v="tally">人ごとの集計</button><button role="tab" data-v="text">連絡文</button></nav>
+<nav role="tablist"><button role="tab" data-v="list">変更一覧</button><button role="tab" data-v="post">転記</button><button role="tab" data-v="tally">集計</button><button role="tab" data-v="text">連絡文</button></nav>
 <section id="v-list">
 <div class="row sp"><h2 id="lt"></h2><div class="row"><button id="allDays" hidden>月全体を表示</button><button id="copyT">表をコピー</button></div></div>
 <div class="filters"><select id="fWho" aria-label="スタッフで絞り込み"></select><select id="fSt" aria-label="状態で絞り込み"><option value="">すべての状態</option><option value="wait">確認待ち</option><option value="ok">確定</option><option value="x">取り下げ</option><option value="need">代わりが未定</option></select><input id="fQ" type="search" placeholder="名前・メモを検索" aria-label="名前・メモを検索"></div>
 <div id="list"></div>
 </section>
+<section id="v-post" hidden><div class="row sp"><h2 id="pt"></h2><button id="copyP">表をコピー</button></div>
+<p class="sub">確定した変更を、写す順に並べています。入力したらチェックを付けてください。両方に付くと、一覧から消えます。</p>
+<label class="ck"><input type="checkbox" id="pAll">入力済みも表示</label><p id="pWait" class="warn" hidden></p><div id="post" style="margin-top:12px"></div></section>
 <section id="v-tally" hidden><h2 id="tt"></h2><p class="sub">増減は確定した変更だけを合計しています。休憩時間は差し引いていません。時間が未入力の変更は増減に入りません。</p><div id="tally"></div></section>
 <section id="v-text" hidden><h2>スタッフへの連絡文</h2><p class="sub">確定した変更だけが入ります。理由・メモは載りません。送る前に文面を直せます。</p>
 <div class="row" style="margin-top:10px"><label class="ck"><input type="checkbox" id="fromToday">今日以降だけ</label></div>
@@ -123,6 +127,15 @@ const who=id=>staff.find(s=>s.id===id),nm=id=>who(id)?.name||'(不明)';
 const need=c=>c.type==='off'&&c.sub==='need'&&c.st!=='x';
 const noT=c=>c.st!=='x'&&(c.type!=='add'&&!(c.b1&&c.b2)||c.type!=='off'&&!(c.a1&&c.a2));
 const over=c=>c.st!=='x'&&c.type!=='off'&&len(c.a1,c.a2)>360;
+const span=(a,b)=>a||b?rg(a,b):'?';
+// 転記の1行は「誰の・どの日を・何から何へ」。入力済みは c.dn に「行番号+s(スプレッドシート)/k(キングオブタイム)」で持つ。
+function rows(c){const B=span(c.b1,c.b2),A=span(c.a1,c.a2);
+ if(c.type==='time')return[[c.who,c.date,B,A]];
+ if(c.type==='off')return[[c.who,c.date,B,'休み'],...(who(c.sub)?[[c.sub,c.date,'なし',B]]:[])];
+ if(c.type==='move')return[[c.who,c.date,B,'休み'],[c.who,c.date2,'なし',A]];
+ return[[c.who,c.date,'なし',A]]}
+const keepDn=(o,n)=>{const same=o?.dn&&JSON.stringify(rows(o))===JSON.stringify(rows(n));const{dn,...x}=n;return same?{...x,dn:o.dn}:x};
+const posts=all=>ch.filter(c=>c.st==='ok').flatMap(c=>rows(c).map(([p,d,b,a],i)=>({c,i,p,d,b,a,s:!!c.dn?.[i+'s'],k:!!c.dn?.[i+'k']}))).filter(r=>r.d.startsWith(st.ym)&&(all||!(r.s&&r.k))).sort((x,y)=>x.d.localeCompare(y.d)||x.b.padStart(11,'0').localeCompare(y.b.padStart(11,'0')));
 const dates=c=>c.type==='move'?[c.date,c.date2]:[c.date];
 const people=c=>[c.who,...(c.type==='off'&&who(c.sub)?[c.sub]:[])];
 const pair=c=>c.type==='off'?(who(c.sub)?c.sub:''):(who(c.with)?c.with:''),rel=c=>[c.who,...(pair(c)?[pair(c)]:[])];
@@ -147,7 +160,7 @@ function render(){
  const m=ch.filter(inMonth),[y,mo]=st.ym.split('-').map(Number);
  $('ym').textContent=label();
  const w=m.filter(c=>c.st==='wait').length,n=m.filter(need).length;
- $('sum').textContent=!ready?'':m.length?`変更${m.filter(c=>c.st!=='x').length}件、確認待ち${w}件、代わり未定${n}件`:'この月の変更はまだありません';
+ $('sum').textContent=!ready?'':m.length?`確認待ち${w}件、代わり未定${n}件、転記の残り${posts().length}件`:'この月の変更はまだありません';
  let h=[...W].map(d=>`<b>${d}</b>`).join('')+'<div></div>'.repeat(new Date(y,mo-1,1).getDay());
  for(let d=1,e=new Date(y,mo,0).getDate();d<=e;d++){const k=st.ym+'-'+p2(d),x=ch.filter(c=>c.st!=='x'&&dates(c).includes(k)).sort((a,b)=>(b.st==='wait')-(a.st==='wait')),aw=x.some(c=>c.st==='wait');
   const more=x.length>2;
@@ -156,7 +169,7 @@ function render(){
  opts($('fWho'),[['','すべてのスタッフ'],...staff.map(s=>[s.id,s.name])]);
  for(const b of document.querySelectorAll('nav button')){const o=b.dataset.v===st.view;b.setAttribute('aria-selected',o);$('v-'+b.dataset.v).hidden=!o}
  $('bNew').disabled=$('bStaff').disabled=!ready;
- list();tally();if(!dirtyMsg)text();staffList();
+ list();post();tally();if(!dirtyMsg)text();staffList();
 }
 function list(){
  $('lt').textContent=st.day?md(st.day)+'の変更':label()+'の変更';$('allDays').hidden=!st.day;
@@ -166,6 +179,11 @@ function list(){
  if(!x.length){$('list').innerHTML=`<div class="empty"><h3>${ch.some(inMonth)?'条件に合う変更はありません':'この月の変更はまだありません'}</h3><button data-a="new">変更を登録する</button></div>`;return}
  const g={};for(const c of x)(g[key(c)]=g[key(c)]||[]).push(c);
  $('list').innerHTML=Object.entries(g).map(([d,cs])=>`<div class="day"><h3>${md(d)}</h3><div>${cs.map(c=>`<article class="item ${c.st==='x'?'x':''}" data-id="${esc(c.id)}"><div class="row"><h3>${rel(c).map(p=>esc(nm(p))+'さん').join(' ⇄ ')}</h3><span class="tag">${T[c.type]||''}</span><span class="tag ${c.st==='wait'?'w':''}">${S[c.st]||''}</span>${need(c)?'<span class="tag a">代わりが未定</span>':''}${noT(c)?'<span class="tag a">時間の確認が必要</span>':''}${over(c)?'<span class="tag a">6時間を超えます</span>':''}</div><p>${esc(detail(c))}</p>${c.memo?`<p class="sub">メモ: ${esc(c.memo)}</p>`:''}<div class="row" style="gap:4px;margin-top:4px">${c.st==='wait'?'<button data-a="ok">確定にする</button>':c.st==='ok'?'<button data-a="wait">確認待ちに戻す</button>':''}<button class="txt" data-a="edit">編集</button><button class="txt" data-a="del">削除</button></div></article>`).join('')}</div></div>`).join('')}
+function post(){const x=posts($('pAll').checked),g={},w=ch.filter(c=>c.st==='wait'&&inMonth(c)).length;$('pt').textContent=label()+'の転記';$('copyP').disabled=!x.length;
+ $('pWait').hidden=!w;$('pWait').textContent=`確認待ちが${w}件あります。「変更一覧」で確定にすると、ここに出ます。`;
+ for(const r of x)(g[r.d]=g[r.d]||[]).push(r);
+ const ck=(r,k,t)=>`<label class="ck"><input type="checkbox" data-k="${r.i+k}" ${r[k]?'checked':''} aria-label="${esc(md(r.d)+' '+nm(r.p)+'さん '+t+' 入力済み')}">${t}</label>`;
+ $('post').innerHTML=x.length?Object.entries(g).map(([d,rs])=>`<div class="day"><h3>${md(d)}</h3><div>${rs.map(r=>`<article class="item ${r.s&&r.k?'done':''}" data-id="${esc(r.c.id)}"><h3>${esc(nm(r.p))}さん</h3><p class="chg">${esc(r.b)} → <b>${esc(r.a)}</b></p><div class="row" style="column-gap:20px">${ck(r,'s','スプレッドシート')}${ck(r,'k','キングオブタイム')}</div></article>`).join('')}</div></div>`).join(''):`<div class="empty"><h3>${posts(true).length?'この月の転記は全部終わりました':'転記する変更はまだありません'}</h3></div>`}
 function tally(){
  $('tt').textContent=label()+'の集計';const r=staff.map(s=>{let n=0,o=0,m=0,w=0;for(const c of ch){if(c.st==='x')continue;const e=eff(c).filter(e=>e[0]===s.id&&e[1].startsWith(st.ym));if(!e.length)continue;if(c.st==='wait'){w++;continue}n++;if(c.type==='off'&&c.who===s.id)o++;for(const q of e)m+=q[2]}return{s,n,o,m,w}}).filter(r=>r.s.active!==false||r.n||r.w);
  $('tally').innerHTML=r.length?`<table><thead><tr><th>名前</th><th>確定</th><th>お休み</th><th>増減</th><th>確認待ち</th></tr></thead><tbody>${r.map(r=>`<tr><td>${esc(r.s.name)}<div class="sub">${esc(r.s.kind)}</div></td><td>${r.n}件</td><td>${r.o}日</td><td><strong>${hrs(r.m)}</strong></td><td>${r.w}件</td></tr>`).join('')}</tbody></table>`:'<div class="empty" style="margin-top:14px"><h3>スタッフを登録すると集計が表示されます</h3></div>'}
@@ -195,7 +213,7 @@ $('fC').onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(keys.ma
  const er=!v.cWho?'スタッフを選んでください。':!v.cDate?'日付を入れてください。':B&&!v.cB1!==!v.cB2?'もとの時間は開始と終了の両方を入れてください。':B&&v.cB1&&len(v.cB1,v.cB2)<=0?'もとの終了時間を開始より後にしてください。':t==='move'&&!v.cDate2?'変更後の日付を入れてください。':t==='move'&&v.cDate2===v.cDate?'日付が同じです。同じ日の変更は「時間変更」を選んでください。':A&&!(v.cA1||v.cA2)?($('lA').textContent+'を入れてください。'):A&&v.cA1&&v.cA2&&len(v.cA1,v.cA2)<=0?'終了時間を開始より後にしてください。':'';
  $('cErr').textContent=er;if(er)return;
  const old=ch.find(c=>c.id===st.edit),o={id:st.edit||newId(),who:v.cWho,type:t,date:v.cDate,date2:t==='move'?v.cDate2:'',b1:B?v.cB1:'',b2:B?v.cB2:'',a1:A?v.cA1:'',a2:A?v.cA2:'',sub:t==='off'?v.cSub:'',with:t==='off'?'':v.cWith,memo:v.cMemo.trim(),st:v.cSt,at:old?.at||Date.now()};
- $('cSave').disabled=true;const ok=await put('changes',o);$('cSave').disabled=false;if(!ok){$('cErr').textContent='保存できませんでした。もう一度お試しください。';return}
+ $('cSave').disabled=true;const ok=await put('changes',keepDn(old,o));$('cSave').disabled=false;if(!ok){$('cErr').textContent='保存できませんでした。もう一度お試しください。';return}
  $('dC').close();st.ym=o.date.slice(0,7);if(st.day&&!dates(o).includes(st.day))st.day='';render();toast('保存しました')};
 $('fS').onsubmit=async e=>{e.preventDefault();const n=$('sName').value.trim();if(!n||staff.some(s=>s.name===n&&s.id!==st.sEdit)){$('sErr').textContent=n?'同じ名前の人がいます。見分けられる名前にしてください。':'名前を入れてください。';return}
  const o=who(st.sEdit);$('sSave').disabled=true;const ok=await put('staff',{id:st.sEdit||newId(),name:n,kind:$('sKind').value,active:o?o.active!==false:true,at:o?.at||Date.now()});$('sSave').disabled=false;if(ok){resetS();$('sName').focus()}};
@@ -213,6 +231,10 @@ $('bNew').onclick=()=>openC();$('bStaff').onclick=openS;$('allDays').onclick=()=
 for(const k of['fWho','fSt'])$(k).onchange=list;$('fQ').oninput=list;
 for(const b of document.querySelectorAll('nav button'))b.onclick=()=>{st.view=b.dataset.v;render()};
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>b.closest('dialog').close();
+$('pAll').onchange=post;
+$('post').onchange=async e=>{const k=e.target.dataset.k,c=ch.find(c=>c.id===e.target.closest('[data-id]')?.dataset.id);if(!k||!c)return;const on=e.target.checked;for(const i of $('post').querySelectorAll('input'))i.disabled=true;
+ const n={...c,dn:{...(c.dn||{}),[k]:on}};if(await put('changes',n)){const i=k.slice(0,-1);if(on&&n.dn[i+'s']&&n.dn[i+'k'])toast('転記が終わりました',()=>put('changes',c))}else post()};
+$('copyP').onclick=()=>copy([['日付','名前','もとの時間','変更後の時間'],...posts($('pAll').checked).map(r=>[md(r.d),nm(r.p),r.b,r.a])].map(r=>r.map(cell).join('\t')).join('\n'),'コピーしました。スプレッドシートに貼り付けられます');
 $('fromToday').onchange=$('resetM').onclick=()=>{dirtyMsg=false;text()};$('msg').oninput=()=>dirtyMsg=true;
 const copy=async(t,m)=>{try{await navigator.clipboard.writeText(t);toast(m)}catch{toast('コピーできませんでした')}};
 $('copyM').onclick=()=>copy($('msg').value,'連絡文をコピーしました');
@@ -224,7 +246,7 @@ const okT=s=>typeof s==='string'&&(s===''||/^\d\d:\d\d$/.test(s)),okD=s=>/^\d{4}
 $('dImp').onclick=()=>{let x;try{x=JSON.parse($('dIn').value.trim())}catch{}
  const isO=o=>o&&typeof o==='object'&&!Array.isArray(o),S1=isO(x)&&(x.staff||{}),C1=isO(x)&&(x.changes||{});
  if(!isO(S1)||!isO(C1)||!Object.keys({...S1,...C1}).length||!Object.values(S1).every(s=>isO(s)&&typeof s.name==='string')||!Object.values(C1).every(c=>isO(c)&&T[c.type]&&S[c.st]&&okD(c.date)&&(c.type!=='move'||okD(c.date2))&&[c.b1,c.b2,c.a1,c.a2].every(t=>okT(t)))){$('dErr').textContent='読み取れませんでした。文字を最初から最後まで貼り付けてください。';return}
- const o=read();o.staff={...o.staff,...S1};o.changes={...o.changes,...C1};try{write(o)}catch{fail();return}
+ const o=read();o.staff={...o.staff,...S1};for(const id of Object.keys(C1))o.changes[id]=keepDn(o.changes[id],C1[id]);try{write(o)}catch{fail();return}
  emit('staff');emit('changes');$('dD').close();toast(`スタッフ${Object.keys(S1).length}人、変更${Object.keys(C1).length}件を取り込みました`)};
 let draft=null;
 function data(k,snap){const a=snap.docs.map(d=>({...d.data(),id:d.id}));if(k==='staff')staff=a.sort((x,y)=>(x.active===false)-(y.active===false)||x.name.localeCompare(y.name,'ja'));else ch=a.filter(c=>c.date&&T[c.type]);
