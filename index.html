@@ -92,7 +92,7 @@ fieldset{border:0;padding:0;margin:0;grid-column:1/-1}legend{font-size:15px;padd
 <div class="row" style="justify-content:flex-end;margin-top:12px"><button type="button" data-close>やめる</button><button class="go" id="cSave">保存する</button></div></form></dialog>
 
 <dialog id="dS" aria-labelledby="dSt"><h2 id="dSt">スタッフ登録</h2>
-<form id="fS" novalidate><div class="g"><label>名前<input id="sName" maxlength="30" autocomplete="off"></label><label>区分<select id="sKind"><option>アルバイト</option><option>パート</option></select></label></div><p id="sErr" class="err" role="alert"></p><div class="row"><button class="go" id="sSave">追加する</button><button type="button" id="sCancel" hidden>編集をやめる</button></div></form>
+<form id="fS" novalidate><div class="g"><label>名前<input id="sName" maxlength="30" autocomplete="off"></label><label>区分<select id="sKind"><option>アルバイト</option><option>パート</option><option>社員</option><option>未設定</option></select></label></div><p id="sErr" class="err" role="alert"></p><div class="row"><button class="go" id="sSave">追加する</button><button type="button" id="sCancel" hidden>編集をやめる</button></div></form>
 <div id="staff" style="margin-top:18px"></div><div class="row" style="justify-content:flex-end;margin-top:12px"><button data-close>閉じる</button></div></dialog>
 <dialog id="dD" aria-labelledby="dDt"><h2 id="dDt">控え・取り込み</h2>
 <p style="margin-top:10px">記録はこのiPhoneの中だけに保存されます。機種変更やアプリの削除で消えるため、ときどき控えをコピーして、LINEのKeepメモなどに貼っておいてください。</p>
@@ -221,7 +221,7 @@ $('dImp').onclick=()=>{let x;try{x=JSON.parse($('dIn').value.trim())}catch{}
  const isO=o=>o&&typeof o==='object'&&!Array.isArray(o),S1=isO(x)&&(x.staff||{}),C1=isO(x)&&(x.changes||{});
  if(!isO(S1)||!isO(C1)||!Object.keys({...S1,...C1}).length||!Object.values(S1).every(s=>isO(s)&&typeof s.name==='string')||!Object.values(C1).every(c=>isO(c)&&T[c.type]&&S[c.st]&&okD(c.date)&&(c.type!=='move'||okD(c.date2))&&[c.b1,c.b2,c.a1,c.a2].every(t=>okT(t)))){$('dErr').textContent='読み取れませんでした。文字を最初から最後まで貼り付けてください。';return}
  const o=read();o.staff={...o.staff,...S1};o.changes={...o.changes,...C1};try{write(o)}catch{fail();return}
- emit('staff');emit('changes');$('dD').close();toast(`変更${Object.keys(C1).length}件を取り込みました`)};
+ emit('staff');emit('changes');$('dD').close();toast(`スタッフ${Object.keys(S1).length}人、変更${Object.keys(C1).length}件を取り込みました`)};
 let draft=null;
 function data(k,snap){const a=snap.docs.map(d=>({...d.data(),id:d.id}));if(k==='staff')staff=a.sort((x,y)=>(x.active===false)-(y.active===false)||x.name.localeCompare(y.name,'ja'));else ch=a.filter(c=>c.date&&T[c.type]);
  if(!snap.metadata?.fromCache)got[k]=1;
